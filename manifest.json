@@ -2,13 +2,32 @@
   "name": "IndoAV Nuvio Repo",
   "version": "1.0.0",
   "description": "Custom provider IndoAV untuk Nuvio",
+  "scrapers": [
+    {
+      "id": "indoav",
+      "name": "IndoAV",
+      "description": "IndoAV - Direct & Embed Stream",
+      "version": "1.0.0",
+      "type": "movie",
+      "supportedTypes": ["movie"],
+      "formats": ["hls", "mp4"],
+      "filename": "indoav.js",
+      "url": "https://raw.githubusercontent.com/kharebetbeto/nuvio-indoav/main/indoav.js",
+      "enabled": true
+    }
+  ],
   "providers": [
     {
       "id": "indoav",
       "name": "IndoAV",
+      "description": "IndoAV - Direct & Embed Stream",
       "version": "1.0.0",
       "type": "movie",
-      "url": "https://raw.githubusercontent.com/kharebetbeto/nuvio-indoav/main/indoav.js"
+      "supportedTypes": ["movie"],
+      "formats": ["hls", "mp4"],
+      "filename": "indoav.js",
+      "url": "https://raw.githubusercontent.com/kharebetbeto/nuvio-indoav/main/indoav.js",
+      "enabled": true
     }
   ]
 }
