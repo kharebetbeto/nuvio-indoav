@@ -1,0 +1,14 @@
+{
+  "name": "IndoAV Nuvio Repo",
+  "version": "1.0.0",
+  "description": "Custom provider IndoAV untuk Nuvio",
+  "providers": [
+    {
+      "id": "indoav",
+      "name": "IndoAV",
+      "version": "1.0.0",
+      "type": "movie",
+      "url": "https://raw.githubusercontent.com/kharebetbeto/nuvio-indoav/main/indoav.js"
+    }
+  ]
+}
