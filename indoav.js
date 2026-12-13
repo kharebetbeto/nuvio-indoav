@@ -5,94 +5,102 @@ const HEADERS = {
   "Referer": BASE_URL + "/"
 };
 
+function fetchWithTimeout(url, options, timeoutMs) {
+  if (typeof setTimeout === "function") {
+    return Promise.race([
+      fetch(url, options),
+      new Promise(function (_, reject) {
+        setTimeout(function () {
+          reject(new Error("Timeout 8 detik"));
+        }, timeoutMs || 8000);
+      })
+    ]);
+  }
+  return fetch(url, options);
+}
+
 function extractMediaUrls(html) {
   const regex = /https?:\/\/[^"'\\\s<>]+\.(?:m3u8|mp4)(?:\?[^"'\\\s<>]*)?/gi;
   const matches = html.match(regex) || [];
   return [...new Set(matches)];
 }
 
-async function extractFromPage(pageUrl, labelTitle) {
-  const streams = [];
-  const res = await fetch(pageUrl, { headers: HEADERS });
-  if (!res.ok) return streams;
-  const html = await res.text();
+async function getStreams(tmdbId, mediaType, season, episode) {
+  try {
+    const homeRes = await fetchWithTimeout(BASE_URL + "/", { headers: HEADERS }, 8000);
+    if (!homeRes || !homeRes.ok) {
+      return [{
+        name: "IndoAV [Status]",
+        title: "Gagal akses IndoAV (HTTP " + (homeRes ? homeRes.status : "Error") + ")",
+        url: BASE_URL,
+        quality: "Info"
+      }];
+    }
 
-  // 1. Cek link .m3u8 atau .mp4 langsung di halaman
-  const directUrls = extractMediaUrls(html);
-  for (const url of directUrls) {
-    streams.push({
-      name: "IndoAV",
-      title: `${labelTitle} (Direct)`,
-      url: url,
-      quality: "1080p",
-      headers: { ...HEADERS, Referer: pageUrl }
-    });
-  }
+    const homeHtml = await homeRes.text();
+    const postMatch = homeHtml.match(/<a[^>]+href="(https?:\/\/(?:www\.)?indoav\.com\/(?!category|tag|page|wp-)[^"#?]+)"/i);
 
-  // 2. Cek semua iframe embed player jika belum ketemu direct link
-  if (streams.length === 0) {
-    const iframeRegex = /<iframe[^>]+src=["']([^"']+)["']/gi;
-    let match;
-    while ((match = iframeRegex.exec(html)) !== null) {
-      let embedUrl = match[1];
-      if (embedUrl.startsWith("//")) embedUrl = "https:" + embedUrl;
-      if (!embedUrl.startsWith("http")) continue;
+    if (!postMatch) {
+      return [{
+        name: "IndoAV [Status]",
+        title: "Halaman terbuka (" + homeHtml.length + " karakter), tapi link video tidak ditemukan / terblokir Cloudflare",
+        url: BASE_URL,
+        quality: "Info"
+      }];
+    }
 
-      try {
-        const embedRes = await fetch(embedUrl, {
-          headers: { ...HEADERS, Referer: pageUrl }
-        });
-        if (!embedRes.ok) continue;
+    const pageUrl = postMatch[1];
+    const pageRes = await fetchWithTimeout(pageUrl, { headers: HEADERS }, 8000);
+    const pageHtml = await pageRes.text();
+    const streams = [];
+
+    const directUrls = extractMediaUrls(pageHtml);
+    for (const url of directUrls) {
+      streams.push({
+        name: "IndoAV",
+        title: "Direct Stream",
+        url: url,
+        quality: "1080p",
+        headers: { ...HEADERS, Referer: pageUrl }
+      });
+    }
+
+    if (streams.length === 0) {
+      const iframeMatch = pageHtml.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+      if (iframeMatch) {
+        let embedUrl = iframeMatch[1].startsWith("//") ? "https:" + iframeMatch[1] : iframeMatch[1];
+        const embedRes = await fetchWithTimeout(embedUrl, { headers: { ...HEADERS, Referer: pageUrl } }, 8000);
         const embedHtml = await embedRes.text();
         const embedUrls = extractMediaUrls(embedHtml);
         for (const url of embedUrls) {
           streams.push({
             name: "IndoAV",
-            title: `${labelTitle} (Embed)`,
+            title: "Embed Stream",
             url: url,
             quality: "1080p",
             headers: { ...HEADERS, Referer: embedUrl }
           });
         }
-      } catch (e) {
-        // Lanjut ke iframe berikutnya
-      }
-    }
-  }
-
-  return streams;
-}
-
-async function getStreams(tmdbId, mediaType, season, episode, metadata) {
-  try {
-    const title = (metadata && metadata.title) ? metadata.title.trim() : "";
-    let targetUrl = "";
-
-    // 1. Cari berdasarkan judul jika tersedia
-    if (title) {
-      const searchUrl = `${BASE_URL}/?s=${encodeURIComponent(title)}`;
-      const searchRes = await fetch(searchUrl, { headers: HEADERS });
-      if (searchRes.ok) {
-        const searchHtml = await searchRes.text();
-        const postMatch = searchHtml.match(/<a[^>]+href="(https?:\/\/(?:www\.)?indoav\.com\/(?!category|tag|page|wp-)[^"#?]+)"/i);
-        if (postMatch) targetUrl = postMatch[1];
       }
     }
 
-    // 2. Fallback ke video terbaru di beranda (berguna saat tombol Test Provider ditekan)
-    if (!targetUrl) {
-      const homeRes = await fetch(BASE_URL + "/", { headers: HEADERS });
-      if (homeRes.ok) {
-        const homeHtml = await homeRes.text();
-        const homeMatch = homeHtml.match(/<a[^>]+href="(https?:\/\/(?:www\.)?indoav\.com\/(?!category|tag|page|wp-)[^"#?]+)"/i);
-        if (homeMatch) targetUrl = homeMatch[1];
-      }
+    if (streams.length === 0) {
+      return [{
+        name: "IndoAV [Status]",
+        title: "Halaman video ditemukan, tapi player terenkripsi: " + pageUrl,
+        url: pageUrl,
+        quality: "Info"
+      }];
     }
 
-    if (!targetUrl) return [];
-    return await extractFromPage(targetUrl, title || "IndoAV Stream");
+    return streams;
   } catch (err) {
-    return [];
+    return [{
+      name: "IndoAV [Error]",
+      title: "Koneksi gagal: " + (err && err.message ? err.message : "Unknown error"),
+      url: BASE_URL,
+      quality: "Error"
+    }];
   }
 }
 
